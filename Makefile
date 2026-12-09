@@ -1,11 +1,12 @@
 AWI_UI_PATH=../awi-ui
+V2_TS_OUT ?= ts/networking/v2
 
 .PHONY: all
 all: generate mocks
 
 .PHONY: generate
 generate:
-	rm -rf pb/* js/* ts/*
+	rm -f pb/*.go js/*.js ts/*.ts
 	protoc --proto_path=proto \
 	 \
  	 --go_out=pb/ --go_opt=paths=source_relative --golang-deepcopy_out=:pb/ \
@@ -21,6 +22,25 @@ generate:
 		rm -rf ${AWI_UI_PATH}/src/_proto/grpc-service/ts/*; \
 		cp -r ts/* ${AWI_UI_PATH}/src/_proto/grpc-service/ts/; \
 	fi
+
+.PHONY: generate-v2
+generate-v2: generate-v2-ts
+	@tools_dir=$$(mktemp -d) && trap 'rm -rf "$$tools_dir"' EXIT && \
+	 GOBIN="$$tools_dir" go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.31.0 && \
+	 GOBIN="$$tools_dir" go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.3.0 && \
+	 if [ "$$(uname -s)" = Darwin ]; then codesign --force --sign - "$$tools_dir/protoc-gen-go" "$$tools_dir/protoc-gen-go-grpc"; fi && \
+	 PATH="$$tools_dir:$$PATH" protoc --proto_path=proto \
+	 --go_out=pb --go_opt=paths=source_relative \
+	 --go-grpc_out=pb --go-grpc_opt=paths=source_relative \
+	 proto/networking/v2/networking.proto
+
+.PHONY: generate-v2-ts
+generate-v2-ts:
+	mkdir -p "$(V2_TS_OUT)"
+	protoc --proto_path=proto/networking/v2 \
+	 --plugin="node_modules/.bin/protoc-gen-ts_proto" --ts_proto_out="$(V2_TS_OUT)" \
+	 --ts_proto_opt=env=browser,outputServices=nice-grpc,outputServices=generic-definitions,outputJsonMethods=false,useExactTypes=false,esModuleInterop=true,forceLong=string,oneof=unions \
+	 proto/networking/v2/networking.proto
 
 .PHONY: tools
 tools:

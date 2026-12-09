@@ -1,0 +1,277 @@
+syntax = "proto3";
+
+package awi.networking.v2;
+
+option go_package = "github.com/app-net-interface/awi-grpc/pb/networking/v2;networkingv2";
+
+service InventoryService {
+  rpc ListNetworkDomains(ListNetworkDomainsRequest) returns (ListNetworkDomainsResponse);
+  rpc GetNetworkDomain(GetNetworkDomainRequest) returns (NetworkDomain);
+  rpc ResolveDomainSelector(ResolveDomainSelectorRequest) returns (ResolveDomainSelectorResponse);
+}
+
+service ConnectivityService {
+  rpc PlanNetworkConnection(PlanNetworkConnectionRequest) returns (Plan);
+  rpc PlanApplicationConnection(PlanApplicationConnectionRequest) returns (Plan);
+  rpc PlanDisconnect(PlanDisconnectRequest) returns (Plan);
+}
+
+message Authority {
+  message AwsAccount {
+    string partition = 1;
+    string account_id = 2;
+  }
+  message GcpProject { string project_id = 1; }
+  message AzureSubscription {
+    string tenant_id = 1;
+    string subscription_id = 2;
+  }
+  message SdwanController { string controller_id = 1; }
+  oneof scope {
+    AwsAccount aws = 1;
+    GcpProject gcp = 2;
+    AzureSubscription azure = 3;
+    SdwanController sdwan = 4;
+  }
+}
+
+enum DomainKind {
+  DOMAIN_KIND_UNSPECIFIED = 0;
+  DOMAIN_KIND_VPC = 1;
+  DOMAIN_KIND_VNET = 2;
+  DOMAIN_KIND_VPN_SEGMENT = 3;
+  DOMAIN_KIND_VRF = 4;
+}
+
+message DomainIdentity {
+  message Global {}
+  Authority authority = 1;
+  DomainKind kind = 2;
+  string native_id = 3;
+  oneof location {
+    string region = 4;
+    Global global = 5;
+  }
+}
+
+message NetworkDomain {
+  string id = 1;
+  DomainIdentity identity = 2;
+  string display_name = 3;
+  map<string, string> labels = 4;
+  repeated string cidrs = 5;
+}
+
+message DomainQuery {
+  Authority authority = 1;
+  DomainKind kind = 2;
+  optional string display_name = 3;
+  optional string region = 4;
+  map<string, string> match_labels = 5;
+}
+
+enum Cardinality {
+  CARDINALITY_UNSPECIFIED = 0;
+  CARDINALITY_EXACTLY_ONE = 1;
+  CARDINALITY_ALL_MATCHES = 2;
+}
+
+message DomainSelector {
+  oneof target {
+    string domain_id = 1;
+    DomainQuery query = 2;
+  }
+  Cardinality cardinality = 3;
+}
+
+message ListNetworkDomainsRequest {
+  string workspace_id = 1;
+  DomainQuery filter = 2;
+  uint32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListNetworkDomainsResponse {
+  repeated NetworkDomain domains = 1;
+  string inventory_revision = 2;
+  string next_page_token = 3;
+}
+
+message GetNetworkDomainRequest {
+  string workspace_id = 1;
+  string domain_id = 2;
+}
+
+message ResolveDomainSelectorRequest {
+  string workspace_id = 1;
+  DomainSelector selector = 2;
+}
+
+message ResolveDomainSelectorResponse {
+  repeated NetworkDomain domains = 1;
+  string inventory_revision = 2;
+}
+
+enum RoutingDirection {
+  ROUTING_DIRECTION_UNSPECIFIED = 0;
+  ROUTING_DIRECTION_SOURCE_TO_DESTINATION = 1;
+  ROUTING_DIRECTION_BIDIRECTIONAL = 2;
+}
+
+message NetworkLink {
+  string id = 1;
+  string connection_id = 2;
+  string source_domain_id = 3;
+  string destination_domain_id = 4;
+  RoutingDirection direction = 5;
+}
+
+message PlanNetworkConnectionRequest {
+  string workspace_id = 1;
+  DomainSelector source = 2;
+  DomainSelector destination = 3;
+  RoutingDirection direction = 4;
+  // Required when either selector uses ALL_MATCHES.
+  uint32 max_pairs = 5;
+}
+
+enum WorkloadKind {
+  WORKLOAD_KIND_UNSPECIFIED = 0;
+  WORKLOAD_KIND_VM = 1;
+  WORKLOAD_KIND_SUBNET = 2;
+  WORKLOAD_KIND_POD = 3;
+  WORKLOAD_KIND_SERVICE = 4;
+}
+
+message KubernetesScope {
+  string cluster_id = 1;
+  string namespace = 2;
+}
+
+message Workload {
+  string id = 1;
+  string domain_id = 2;
+  WorkloadKind kind = 3;
+  string name = 4;
+  map<string, string> labels = 5;
+  KubernetesScope kubernetes = 6;
+}
+
+message LabelExpression {
+  enum Operator {
+    OPERATOR_UNSPECIFIED = 0;
+    OPERATOR_IN = 1;
+    OPERATOR_NOT_IN = 2;
+    OPERATOR_EXISTS = 3;
+    OPERATOR_DOES_NOT_EXIST = 4;
+  }
+  string key = 1;
+  Operator operator = 2;
+  repeated string values = 3;
+}
+
+message WorkloadQuery {
+  WorkloadKind kind = 1;
+  optional string name = 2;
+  map<string, string> match_labels = 3;
+  repeated LabelExpression expressions = 4;
+  KubernetesScope kubernetes = 5;
+}
+
+message WorkloadSelector {
+  oneof target {
+    string workload_id = 1;
+    WorkloadQuery query = 2;
+  }
+  Cardinality cardinality = 3;
+}
+
+message PolicyRevisionRef {
+  string policy_id = 1;
+  uint64 revision = 2;
+}
+
+enum AccessAction {
+  ACCESS_ACTION_UNSPECIFIED = 0;
+  ACCESS_ACTION_ALLOW = 1;
+  ACCESS_ACTION_DENY = 2;
+}
+
+message PortRange {
+  uint32 first = 1;
+  uint32 last = 2;
+}
+
+message AccessRule {
+  uint32 priority = 1;
+  AccessAction action = 2;
+  optional uint32 ip_protocol = 3;
+  repeated PortRange ports = 4;
+}
+
+message AccessPolicyRevision {
+  PolicyRevisionRef ref = 1;
+  AccessAction default_action = 2;
+  repeated AccessRule rules = 3;
+}
+
+enum SloEnforcement {
+  SLO_ENFORCEMENT_UNSPECIFIED = 0;
+  SLO_ENFORCEMENT_HARD = 1;
+  SLO_ENFORCEMENT_SOFT = 2;
+}
+
+message NetworkSloRevision {
+  PolicyRevisionRef ref = 1;
+  SloEnforcement enforcement = 2;
+  optional uint64 min_bandwidth_bps = 3;
+  optional uint32 max_latency_ms = 4;
+  optional uint32 max_jitter_ms = 5;
+  optional uint32 max_packet_loss_ppm = 6;
+}
+
+message PlanApplicationConnectionRequest {
+  string workspace_id = 1;
+  repeated string link_ids = 2;
+  // On each link, source and destination follow the stored link orientation.
+  WorkloadSelector source = 3;
+  WorkloadSelector destination = 4;
+  PolicyRevisionRef access_policy = 5;
+  PolicyRevisionRef network_slo = 6;
+}
+
+message PlanDisconnectRequest {
+  string workspace_id = 1;
+  repeated string link_ids = 2;
+}
+
+enum PlanKind {
+  PLAN_KIND_UNSPECIFIED = 0;
+  PLAN_KIND_NETWORK_CONNECTION = 1;
+  PLAN_KIND_APPLICATION_CONNECTION = 2;
+  PLAN_KIND_DISCONNECT = 3;
+}
+
+enum SloResult {
+  SLO_RESULT_UNSPECIFIED = 0;
+  SLO_RESULT_MET = 1;
+  SLO_RESULT_UNMET = 2;
+  SLO_RESULT_UNVERIFIED = 3;
+}
+
+message PlannedLink {
+  NetworkLink link = 1;
+  NetworkDomain source = 2;
+  NetworkDomain destination = 3;
+  repeated Workload source_workloads = 4;
+  repeated Workload destination_workloads = 5;
+  SloResult slo_result = 6;
+}
+
+message Plan {
+  string inventory_revision = 1;
+  PlanKind kind = 2;
+  repeated PlannedLink links = 3;
+  AccessPolicyRevision access_policy = 4;
+  NetworkSloRevision network_slo = 5;
+}
